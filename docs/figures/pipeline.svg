@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="235" viewBox="0 0 1000 235" role="img" aria-labelledby="title description">
+  <title id="title">Frozen DINOv2 surface-defect detection pipeline</title>
+  <desc id="description">Images go through frozen patch features and a learned logistic head. Mask-derived patch labels supervise the head, grouped training folds set the threshold, and the final output reports defect spots and a binary decision.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z" fill="#28737b"/></marker>
+  </defs>
+  <rect x="1" y="1" width="998" height="233" rx="18" fill="#f3f8fa" stroke="#cfdee3"/>
+  <g font-family="system-ui, sans-serif" fill="#163643">
+    <text x="30" y="36" font-size="17" font-weight="700" letter-spacing="2">IMAGE INSPECTION / PATCH-TO-IMAGE PIPELINE</text>
+    <g fill="#fff" stroke="#bbd3d9">
+      <rect x="30" y="65" width="210" height="90" rx="10"/><rect x="273" y="65" width="210" height="90" rx="10"/>
+      <rect x="516" y="65" width="210" height="90" rx="10"/><rect x="759" y="65" width="210" height="90" rx="10"/>
+    </g>
+    <g stroke="#28737b" stroke-width="2" marker-end="url(#arrow)">
+      <path d="M246 110h20"/><path d="M489 110h20"/><path d="M732 110h20"/>
+    </g>
+    <g font-weight="700" font-size="18"><text x="46" y="100">Surface image</text><text x="289" y="100">Frozen DINOv2</text><text x="532" y="100">Patch score map</text><text x="775" y="100">Spots + decision</text></g>
+    <g font-size="14" fill="#385a65"><text x="46" y="128">Resize to 112 x 280</text><text x="289" y="128">ViT-S/14 patch tokens</text><text x="532" y="128">Balanced logistic head</text><text x="775" y="128">Connected components</text></g>
+    <rect x="30" y="176" width="940" height="36" rx="8" fill="#dbeeed"/>
+    <text x="49" y="199" font-size="14" font-weight="600">TRAIN ONLY</text>
+    <text x="154" y="199" font-size="14">Pixel masks → patch labels → grouped out-of-fold scores → locked threshold</text>
+  </g>
+</svg>

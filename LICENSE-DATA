@@ -1,0 +1,20 @@
+Dataset and image adaptations (not covered by the MIT code license)
+
+Kolektor Surface-Defect Dataset 2 (KolektorSDD2 / KSDD2)
+https://www.vicos.si/resources/kolektorsdd2/
+
+Images provided and annotated by Kolektor Group d.o.o.; dataset published by
+Jakob Bozic, Domen Tabernik, and Danijel Skocaj. Cite: "Mixed supervision for
+surface-defect detection: from weakly to fully supervised learning", Computers
+in Industry, 2021. https://prints.vicos.si/publications/385
+
+The dataset is licensed under Creative Commons Attribution-NonCommercial-
+ShareAlike 4.0 International: https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+The repository does not include raw dataset images or masks. The figure
+docs/figures/overlays.png adapts selected official test images by adding color
+heat maps, mask boundaries, predicted boxes, and labels. It is also licensed
+under CC BY-NC-SA 4.0. The evaluation and pipeline charts do not contain pixels
+from the dataset. Locally generated review images are subject to the same
+dataset terms. Model code and weights fetched from DINOv2 are separately
+licensed by their upstream project and are not redistributed here.

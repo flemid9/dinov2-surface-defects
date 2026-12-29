@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training annotation review</title>
+<style>
+body { max-width: 62rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui; color: #172234; background: #f5f8fc; }
+main, form { background: white; border: 1px solid #d5deeb; border-radius: .75rem; padding: 1rem; margin: 1rem 0; }
+.pair { display: flex; flex-wrap: wrap; gap: 1rem; }
+[hidden] { display: none; }
+figure { margin: 0; }
+img { display: block; height: min(52vh, 30rem); max-width: 100%; }
+label { display: block; margin: .65rem 0; }
+input, select, button, textarea { font: inherit; }
+textarea { display: block; width: min(100%, 36rem); }
+button { cursor: pointer; }
+.nav { display: flex; align-items: center; gap: .75rem; }
+</style>
+</head>
+<body>
+<h1>Training annotation review</h1>
+<p>Inspect out-of-fold false positives and false negatives. The official test set is not part of this queue.</p>
+<main>
+  <div class="nav">
+    <button id="prev" disabled>Previous</button><button id="next" disabled>Next</button>
+    <label>Filter <select id="filter"><option value="">All errors</option><option>FP</option><option>FN</option></select></label>
+  </div>
+  <p id="where" role="status">Loading queue...</p>
+  <div class="pair" id="images" hidden>
+    <figure><figcaption>Original</figcaption><img id="image" alt="Original training image"></figure>
+    <figure><figcaption>Patch scores and predicted spots</figcaption><img id="overlay" alt="Model overlay"></figure>
+  </div>
+  <form id="annotation" hidden>
+    <label>Annotator <input id="annotator" required maxlength="120" autocomplete="off"></label>
+    <label>Correction
+      <select id="label"><option value="">Note only</option><option>GOOD</option><option>BAD</option></select>
+    </label>
+    <label for="box">Defect box in original pixels (x, y, width, height)</label>
+    <input id="box" placeholder="15, 20, 32, 18" disabled>
+    <small>Required when changing GOOD to BAD. For an existing BAD label, leave blank to keep its mask.</small>
+    <label>Note <textarea id="note" rows="3" maxlength="4000"></textarea></label>
+    <button id="save">Append annotation</button>
+    <p id="status" role="status"></p>
+  </form>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let all = [], rows = [], index = 0;
+function render() {
+  const row = rows[index];
+  $('prev').disabled = index === 0;
+  $('next').disabled = index + 1 >= rows.length;
+  $('images').hidden = $('annotation').hidden = !row;
+  $('status').textContent = '';
+  $('label').value = $('note').value = $('box').value = '';
+  $('box').disabled = true;
+  if (!row) {
+    $('where').textContent = 'No errors in this view.';
+    return;
+  }
+  $('where').textContent = `${index + 1}/${rows.length} | ${row.image} | ${row.error} | `
+    + `reference ${row.expected}, predicted ${row.predicted} (${row.score.toFixed(3)}) | ${row.width} x ${row.height} px`;
+  $('image').src = `/image/${row.image}`;
+  $('overlay').src = `/overlay/${row.overlay}`;
+}
+$('prev').onclick = () => { index--; render(); };
+$('next').onclick = () => { index++; render(); };
+$('filter').onchange = () => {
+  rows = all.filter(row => !$('filter').value || row.error === $('filter').value);
+  index = 0;
+  render();
+};
+$('label').onchange = () => { $('box').disabled = $('label').value !== 'BAD'; };
+$('annotation').onsubmit = async event => {
+  event.preventDefault();
+  const row = rows[index];
+  const label = $('label').value || null;
+  const rawBox = $('box').value.trim();
+  const payload = {image: row.image, sha256: row.sha256, annotator: $('annotator').value.trim(),
+    label, note: $('note').value.trim()};
+  if (label === 'BAD' && rawBox) {
+    if (!/^\d+(?:\s*,\s*\d+){3}$/.test(rawBox)) {
+      $('status').textContent = 'Enter four nonnegative integers separated by commas.';
+      return;
+    }
+    payload.box = rawBox.split(',').map(Number);
+  }
+  $('save').disabled = true;
+  try {
+    const response = await fetch('/annotations', {method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Local-Review': '1'}, body: JSON.stringify(payload)});
+    const result = await response.json();
+    $('status').textContent = response.ok ? `Saved annotation for ${row.image}.` : result.error;
+  } catch (error) {
+    $('status').textContent = `Could not save: ${error.message}`;
+  } finally {
+    $('save').disabled = false;
+  }
+};
+fetch('/queue').then(response => {
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}).then(queue => { all = rows = queue; render(); })
+  .catch(error => { $('where').textContent = `Could not load queue: ${error.message}`; });
+</script>
+</body>
+</html>

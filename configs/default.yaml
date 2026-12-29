@@ -1,0 +1,12 @@
+data: data
+cache: cache
+output: runs/baseline
+seed: 42
+height: 280
+width: 112
+batch_size: 12
+threads: 6
+folds: 5
+mask_fraction: 0.05
+tta: false
+bootstrap: 2000
