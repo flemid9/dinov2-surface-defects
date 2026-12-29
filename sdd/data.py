@@ -1,9 +1,11 @@
 import argparse
 from dataclasses import dataclass
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import pickle
 import re
 import shutil
 from urllib.request import urlopen
@@ -72,7 +74,7 @@ def catalog(root):
     return samples, problems, extra_copies
 
 
-def audit(samples, problems, extra_copies=(), independent_labels=None):
+def audit(samples, problems, extra_copies=(), independent_labels=None, reference_source=None, reference_notes=()):
     by_hash = {}
     for sample in samples:
         by_hash.setdefault(sample.sha256, []).append(sample)
@@ -93,21 +95,65 @@ def audit(samples, problems, extra_copies=(), independent_labels=None):
         }
         if (len(subset), found) != (total, positives):
             problems = [*problems, f"{split}: official totals {(total, positives)} != observed {(len(subset), found)}"]
-    empty_positives = None
+    empty_positives = mask_on_negatives = None
+    checked = 0
     if independent_labels is not None:
         by_key = {s.key: s for s in samples}
         if not isinstance(independent_labels, dict):
             raise ValueError("Reference labels must be a JSON object keyed by split/filename.png")
         for key, label in independent_labels.items():
-            if key not in by_key or label not in ("GOOD", "BAD"):
-                raise ValueError(f"Unknown image or invalid reference label: {key}")
-        empty_positives = sorted(key for key, label in independent_labels.items()
-                                 if label == "BAD" and not by_key[key].label)
-        problems = [*problems, *(f"{key}: reference BAD with empty mask" for key in empty_positives)]
+            if label not in ("GOOD", "BAD"):
+                raise ValueError(f"Invalid reference label for {key}: {label!r}")
+            if key not in by_key:
+                problems = [*problems, f"{key}: reference label for an image that is not in the dataset"]
+        known = {k: v for k, v in independent_labels.items() if k in by_key}
+        checked = len(known)
+        empty_positives = sorted(k for k, v in known.items() if v == "BAD" and not by_key[k].label)
+        mask_on_negatives = sorted(k for k, v in known.items() if v == "GOOD" and by_key[k].label)
+        problems = [*problems, *(f"{k}: reference BAD but mask is empty" for k in empty_positives),
+                    *(f"{k}: reference GOOD but mask is non-empty" for k in mask_on_negatives)]
+    problems = [*problems, *reference_notes]
     return {"splits": counts, "problems": problems, "duplicate_hashes": duplicates,
-            "excluded_package_copies": list(extra_copies), "empty_masks_on_reference_positives": empty_positives,
-            "independent_reference_count": len(independent_labels) if independent_labels is not None else 0,
-            "empty_positive_check": "Without independent per-image labels, official positive counts only check for a net discrepancy."}
+            "excluded_package_copies": list(extra_copies),
+            "reference_labels": {
+                "source": reference_source, "images_checked": checked,
+                "reference_positive": sum(v == "BAD" for v in (independent_labels or {}).values()),
+                "empty_masks_on_reference_positives": empty_positives,
+                "nonempty_masks_on_reference_negatives": mask_on_negatives,
+            },
+            "empty_positive_check": "Per-image check against independent references where available; "
+                                    "images without a reference are covered only by the official per-split positive counts."}
+
+
+class _PlainUnpickler(pickle.Unpickler):
+    def find_class(self, module, name):
+        raise pickle.UnpicklingError(f"Refusing to load {module}.{name} from a split file")
+
+
+def official_references(root, samples):
+    """Per-image GOOD/BAD references from the release's weak-supervision split file.
+
+    In split_weakly_0.pyb every training image is listed as (id, has_pixel_labels); with zero
+    segmented positives, exactly the defective training images are flagged False. This is
+    independent of the mask pixels, so it can expose positives whose masks are empty. The test
+    list carries no class information (every entry is True).
+    """
+    path = root / "split_weakly_0.pyb"
+    if not path.is_file():
+        return None, [f"{path.name} not found; per-image reference check skipped"]
+    loaded = _PlainUnpickler(io.BytesIO(path.read_bytes())).load()
+    if not (isinstance(loaded, (list, tuple)) and len(loaded) == 2 and all(
+            isinstance(e, (list, tuple)) and len(e) == 2 and isinstance(e[0], int) and isinstance(e[1], bool)
+            for part in loaded for e in part)):
+        raise ValueError(f"Unexpected structure in {path}")
+    notes = []
+    for split, part in zip(OFFICIAL, loaded):
+        listed = {i for i, _ in part}
+        found = {int(s.image.stem) for s in samples if s.split == split}
+        if listed != found:
+            notes.append(f"{split}: {path.name} lists {len(listed - found)} missing and omits {len(found - listed)} images")
+    references = {f"train/{i}.png": "GOOD" if segmented else "BAD" for i, segmented in loaded[0]}
+    return references, notes
 
 
 def save_json(path, value):
@@ -170,6 +216,17 @@ def download(data):
     print(f"Dataset ready: {data}")
 
 
+def run_audit(root, extra_labels=None):
+    samples, problems, copies = catalog(root)
+    references, notes = official_references(root, samples)
+    sources = ["split_weakly_0.pyb (train)"] if references is not None else []
+    if extra_labels:
+        references = {**(references or {}), **extra_labels}
+        sources.append("user-supplied --labels")
+    report = audit(samples, problems, copies, references, " + ".join(sources) or None, notes)
+    return samples, report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("download", "audit"))
@@ -183,7 +240,7 @@ def main():
         labels = json.loads(args.labels.read_text(encoding="utf-8")) if args.labels else None
         if args.labels and not isinstance(labels, dict):
             parser.error("--labels must contain a JSON object")
-        result = audit(*catalog(args.data), independent_labels=labels)
+        result = run_audit(args.data, labels)[1]
         save_json(args.report, result)
         print(args.report)
         if result["problems"]:

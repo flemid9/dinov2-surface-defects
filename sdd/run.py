@@ -12,7 +12,7 @@ from threadpoolctl import threadpool_limits
 import yaml
 
 from . import corrections
-from .data import audit, catalog, coverage, digest, save_json
+from .data import coverage, digest, run_audit, save_json
 from .evaluate import bootstrap, choose_threshold, metrics, spots, sweep
 from .features import Extractor, MODEL, REVISION
 from .figures import make_figures, write_review
@@ -87,8 +87,7 @@ def run(config, *, limit_train=None, limit_test=None, correction_path=None):
     random.seed(seed)
     np.random.seed(seed)
     output = Path(config["output"])
-    samples, problems, copies = catalog(Path(config["data"]))
-    quality = audit(samples, problems, copies)
+    samples, quality = run_audit(Path(config["data"]))
     save_json(output / "data-quality.json", quality)
     if quality["problems"]:
         raise ValueError(f"Fix dataset audit failures in {output / 'data-quality.json'}")

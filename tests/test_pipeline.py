@@ -1,11 +1,12 @@
 import json
+import pickle
 
 import numpy as np
 from PIL import Image
 import pytest
 
 from sdd.corrections import load
-from sdd.data import Sample, audit, catalog, coverage, digest
+from sdd.data import Sample, coverage, digest, run_audit
 from sdd.evaluate import bootstrap, choose_threshold, metrics, spots
 from sdd.features import invert, transform
 from sdd.run import fit_cv
@@ -24,18 +25,25 @@ def sample(tmp_path, name, split="train", *, positive=False, mask_size=(28, 14))
     return Sample(split, original, mask, digest(original), (28, 14), positive)
 
 
-def test_audit_surfaces_duplicate_hash_size_and_missing_positive(tmp_path):
+def test_audit_flags_empty_mask_on_split_file_positive_and_duplicates(tmp_path):
     a = sample(tmp_path, "10001")
     b = sample(tmp_path, "10002", mask_size=(14, 14))
     c = sample(tmp_path, "20001", split="test")
     c.image.write_bytes(a.image.read_bytes())
     duplicate = a.image.with_stem("10001 (copy)")
     duplicate.write_bytes(a.image.read_bytes())
-    report = audit(*catalog(tmp_path), independent_labels={a.key: "BAD"})
+    # Release format: (id, has_pixel_labels); False in split_weakly_0 marks a defective image.
+    split = [[(10001, False), (10002, True)], [(20001, True)]]
+    (tmp_path / "split_weakly_0.pyb").write_bytes(pickle.dumps(split))
+    report = run_audit(tmp_path)[1]
     assert any(b.key.removesuffix(".png") in issue and "!=" in issue for issue in report["problems"])
-    assert report["empty_masks_on_reference_positives"] == [a.key]
+    assert report["reference_labels"]["empty_masks_on_reference_positives"] == [a.key]
+    assert f"{a.key}: reference BAD but mask is empty" in report["problems"]
     assert report["duplicate_hashes"][0]["cross_split"]
     assert report["excluded_package_copies"][0]["copy"] == "train/10001 (copy).png"
+    (tmp_path / "split_weakly_0.pyb").write_bytes(pickle.dumps(Sample))
+    with pytest.raises(pickle.UnpicklingError):
+        run_audit(tmp_path)
 
 
 def test_corrections_are_audited_and_change_mask_without_modifying_source(tmp_path):
